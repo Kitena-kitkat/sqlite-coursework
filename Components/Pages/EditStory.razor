@@ -1,0 +1,201 @@
+﻿@page "/stories/{StoryId:int}/edit"
+@attribute [Authorize]
+@using BookManagement.Models
+@using BookManagement.Services
+@using System.ComponentModel.DataAnnotations
+@inject IStoryService StoryService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@rendermode RenderMode.InteractiveServer
+
+@if (_isLoading)
+{
+    <MudProgressCircular Indeterminate="true"/>
+}
+else if (_story == null)
+{
+    <MudAlert Severity="Severity.Error">Рассказ не найден</MudAlert>
+}
+else if (!_isAuthor)
+{
+    <MudAlert Severity="Severity.Warning">Вы не можете редактировать этот рассказ</MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.h4" Class="mb-4">✏️ Редактировать рассказ</MudText>
+
+    <MudPaper Elevation="2" Class="pa-6">
+        <MudForm @ref="_form" Model="@_formModel" @bind-IsValid="@_isValid">
+            <MudTextField T="string" @bind-Value="_formModel.BookName" 
+                          Label="Название книги" 
+                          Required="true"
+                          RequiredError="Введите название книги"
+                          HelperText="Например: Мастер и Маргарита"
+                          Margin="Margin.Dense" 
+                          Variant="Variant.Outlined" 
+                          FullWidth="true"
+                          For="@(() => _formModel.BookName)"/>
+            
+            <MudTextField T="string" @bind-Value="_formModel.ShortDescription" 
+                          Label="Короткое описание" 
+                          Required="true" 
+                          RequiredError="Введите короткое описание"
+                          HelperText="2-3 предложения о вашем впечатлении"
+                          Margin="Margin.Dense" 
+                          Variant="Variant.Outlined" 
+                          FullWidth="true"
+                          Lines="2"
+                          For="@(() => _formModel.ShortDescription)"/>
+            
+            <MudTextField T="string" @bind-Value="_formModel.FullDescription" 
+                          Label="Полное описание" 
+                          Required="true"
+                          RequiredError="Введите полное описание"
+                          HelperText="Подробно опишите ваш опыт чтения"
+                          Margin="Margin.Dense" 
+                          Variant="Variant.Outlined" 
+                          FullWidth="true"
+                          Lines="6"
+                          For="@(() => _formModel.FullDescription)"/>
+            
+            
+            <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">Оценка книги</MudText>
+
+            <div class="d-flex flex-column align-center">
+                <MudRating SelectedValue="@_bookRating" 
+                           SelectedValueChanged="@(v => { OnRatingChanged(v); })"
+                           HoveredValueChanged="HandleHoveredValueChanged"/>
+                <MudText Typo="Typo.subtitle2" Class="deep-purple-text mt-2">@RatingLabelText</MudText>
+            </div>
+            
+            <MudStack Spacing="2" Class="mt-4">
+                <MudButton Variant="Variant.Filled" 
+                           Color="Color.Primary" 
+                           OnClick="HandleSubmit"
+                           Disabled="@(!_isValid || _isSaving || _bookRating == 0)">
+                    @if (_isSaving)
+                    {
+                        <MudProgressCircular Color="Color.Inherit" Size="Size.Small" Indeterminate="true" Class="mr-2"/>
+                    }
+                    Сохранить
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" 
+                           Href="@($"/stories/{_story.Id}")">Отмена</MudButton>
+            </MudStack>
+        </MudForm>
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int StoryId { get; set; }
+    
+    private MudForm _form = new();
+    private Story? _story;
+    private EditStoryFormModel _formModel = new();
+    private bool _isLoading = true;
+    private bool _isSaving = false;
+    private bool _isAuthor = false;
+    private bool _isValid;
+    private int _bookRating = 0;
+    private int? _hoveredRating;
+    
+    private void HandleHoveredValueChanged(int? val) => _hoveredRating = val;
+    
+    private void OnRatingChanged(int val)
+    {
+        _bookRating = val;
+        _form.ValidateAsync(); // Триггерим валидацию формы
+    }
+
+    private string RatingLabelText
+    {
+        get
+        {
+            int rating = _hoveredRating.HasValue ? _hoveredRating.Value : _bookRating;
+            return rating switch
+            {
+                1 => "Очень плохо",
+                2 => "Плохо",
+                3 => "Нормально",
+                4 => "Хорошо",
+                5 => "Отлично!",
+                _ => "Поставьте оценку книге"
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _story = await StoryService.GetStoryByIdAsync(StoryId);
+        
+        if (_story != null)
+        {
+            _formModel = new EditStoryFormModel
+            {
+                BookName = _story.BookName,
+                ShortDescription = _story.ShortDescription,
+                FullDescription = _story.FullDescription,
+            };
+            _bookRating = _story.BookRating;
+
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            _isAuthor = currentUserId == _story.UserId;
+        }
+        
+        _isLoading = false;
+    }
+
+    private async Task HandleSubmit()
+    {
+        await _form.ValidateAsync();
+        
+        if (!_isValid)
+        {
+            return;
+        }
+
+        if (_story == null) return;
+
+        _isSaving = true;
+
+        try
+        {
+            _story.BookName = _formModel.BookName;
+            _story.ShortDescription = _formModel.ShortDescription;
+            _story.FullDescription = _formModel.FullDescription;
+            _story.BookRating = _bookRating;
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var userId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            
+            if (string.IsNullOrEmpty(userId))
+            {
+                NavigationManager.NavigateTo("/login", forceLoad: true);
+                return;
+            }
+            
+            await StoryService.UpdateStoryAsync(_story, userId);
+            NavigationManager.NavigateTo($"/stories/{_story.Id}", forceLoad: true);
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private class EditStoryFormModel
+    {
+        [Required(ErrorMessage = "Обязательное поле")]
+        [StringLength(200, MinimumLength = 3, ErrorMessage = "Название должно быть от 3 до 200 символов")]
+        public string BookName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Обязательное поле")]
+        [StringLength(500, MinimumLength = 10, ErrorMessage = "Описание должно быть от 10 до 500 символов")]
+        public string ShortDescription { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Обязательное поле")]
+        [StringLength(5000, MinimumLength = 50, ErrorMessage = "Подробное описание должно быть от 50 до 5000 символов")]
+        public string FullDescription { get; set; } = string.Empty;
+        
+    }
+}

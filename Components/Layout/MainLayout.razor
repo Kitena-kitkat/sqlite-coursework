@@ -1,0 +1,59 @@
+﻿@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Identity
+@using BookManagement.Models
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<MudThemeProvider IsDarkMode="true"/>
+
+
+<MudLayout>
+    <MudAppBar Elevation="1" Color="Color.Primary">
+        <MudButton Variant="Variant.Text" Color="Color.Inherit" Href="/stories" Style="color: white;">
+            📚 BookStories
+        </MudButton>
+        
+        @if (_currentUser != null)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Inherit" Href="/favorites" Style="color: white;">
+                ⭐ Избранное
+            </MudButton>
+        }
+        
+        <MudSpacer/>
+
+        @if (_currentUser != null)
+        {
+            <MudButton StartIcon="material-symbols-outlined/home" Variant="Variant.Filled" Color="Color.Secondary" Href="/profile">
+                @_currentUser.UserName
+            </MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Inherit" Href="/login" Style="color: white;">
+                Войти
+            </MudButton>
+        }
+    </MudAppBar>
+
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.Large" Class="mt-4">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private ApplicationUser? _currentUser;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.Identity?.IsAuthenticated == true)
+        {
+            var email = authState.User.Identity.Name;
+            _currentUser = await UserManager.FindByEmailAsync(email!);
+        }
+    }
+    
+}

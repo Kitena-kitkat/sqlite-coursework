@@ -1,0 +1,86 @@
+﻿@page "/stories"
+@attribute [AllowAnonymous]
+@using BookManagement.Models
+@using BookManagement.Services
+@inject IStoryService StoryService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@rendermode RenderMode.InteractiveServer
+@inject ISnackbar Snackbar
+
+<MudPopoverProvider></MudPopoverProvider>
+<MudSnackbarProvider/>
+
+<MudText Typo="Typo.h4" Class="mb-4">📖 Все рассказы</MudText>
+
+<MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/stories/create" Class="mb-4">
+    ➕ Рассказать о книге
+</MudButton>
+
+@if (_stories.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">Пока нет рассказов. Напишите первый!</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="4">
+        @foreach (var story in _stories)
+        {
+            <MudItem xs="12" sm="6" md="4">
+                <StoryCard 
+                    Story="@story"
+                    IsFavorited="@_favorites.Contains(story.Id)"
+                    OnToggleFavorite="ToggleFavorite"
+                    ShowFavoriteButton="@(_currentUser != null)"/>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private List<Story> _stories = new();
+    private HashSet<int> _favorites = new();
+    private ApplicationUser? _currentUser;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _stories = await StoryService.GetAllStoriesAsync();
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        
+        if (!string.IsNullOrEmpty(userId))
+        {
+            var favIds = await StoryService.GetFavoriteStoryIdsAsync(userId);
+            _favorites = new HashSet<int>(favIds);
+            _currentUser = new ApplicationUser { Id = userId };
+        }
+    }
+
+    private async Task ToggleFavorite(int storyId)
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        
+        if (string.IsNullOrEmpty(userId)) 
+        { 
+            NavigationManager.NavigateTo("/login", forceLoad: true); 
+            return; 
+        }
+        
+        await StoryService.ToggleFavoriteAsync(userId, storyId);
+
+        if (_favorites.Contains(storyId))
+        {
+            _favorites.Remove(storyId);
+            Snackbar.Add("Рассказ успешно удален из избранного", Severity.Info);
+        }
+        else
+        {
+            _favorites.Add(storyId);
+            Snackbar.Add("Рассказ успешно добавлен в избранное", Severity.Success);
+        }
+        
+        StateHasChanged();
+    }
+}
